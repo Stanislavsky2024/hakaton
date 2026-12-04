@@ -2,7 +2,8 @@ import psycopg
 from pydantic import BaseModel
 from db import DatabasePool
 from psycopg.rows import dict_row
-from datetime import date, datetime
+from datetime import date
+from psycopg.rows import class_row
 
 
 def errors_handler():           #Реализовать обработчик ошибок
@@ -45,13 +46,66 @@ class TeacherProfileSchema(BaseModel):
     speciality: str
     position: str
 
+class TeacherPairSchema(BaseModel):
+    pair_id: int
+    group_id: int
+    group_name: str
+    subject_id: int
+    subject_name: str
+    type: str
+
+class StudentRowGradeSchema(BaseModel):
+    student_id: int
+    record_book_num: str
+    full_name: str
+    grade: str | None       #Отличается от документации, т.к оценка может быть ЗАЧЕТ/НЕЗАЧЕТ
+
+class PairGradesSheetSchema(BaseModel):
+    pair_id: int
+    group_name: str
+    subject_name: str
+    year: int
+    test_week_num: int
+    students: list[StudentRowGradeSchema]
+
+class GradeInputItem(BaseModel):
+    student_id: int
+    grade: str | None
+
+class AdminResultRowSchema(BaseModel):
+    faculty: str
+    group_name: str
+    subject_name: str
+    teacher_name: str
+    student_name: str
+    record_book_num: str
+    grade: int | None = None
+
+class StudentSubjectSchema(BaseModel):
+    subject_id: int
+    subject_name: str
+    category: str
+    type: str
+    hours_per_week: int
+    teacher_name: str
+
+class StudentGradeItemSchema(BaseModel):
+    subject_id: int
+    subject_name: str
+    teacher_name: str
+    grade: str | None
+
+class WeekOptionSchema(BaseModel):
+    year: int
+    test_week_num: int
+
 # 1. Справочники
 
 def get_current_semester() -> CurSemesterSchema:
     today = date.today()
 
     month = today.month
-    year = today.year if month != 1 else today.year - 1
+    year = today.year if month >= 9 else today.year - 1
     name = 'Осенний семестр' if month >= 9 or month == 1 else 'Весенний семестр'
 
     res = CurSemesterSchema(name = name, year = year)
@@ -127,7 +181,7 @@ def get_user_by_login(db: DatabasePool, login: str) -> UserAuthRecord | None:
     try:
         with db.connection() as conn:
             with conn.cursor(row_factory = dict_row) as cur:
-                query = t'''SELECT users.id, users.login, users.password_hash, students.student_id AS is_student, CASE WHEN teachers.role = 'сотрудник деканата' 
+                query = t'''SELECT users.id, users.password_hash, students.student_id AS is_student, CASE WHEN teachers.role = 'сотрудник деканата' 
                 THEN 2 WHEN teachers.role IS NULL THEN 0 ELSE 1 END AS is_teacher, users.name FROM users LEFT OUTER JOIN students ON students.student_id = users.id 
                 LEFT OUTER JOIN teachers ON teachers.teacher_id = users.id WHERE users.login = {login}; 
                 '''
@@ -136,7 +190,6 @@ def get_user_by_login(db: DatabasePool, login: str) -> UserAuthRecord | None:
                 resp = cur.fetchone()
 
                 if resp:
-                    login = resp['login']
                     id = resp['id']
                     full_name = resp['name']
                     password_hash = resp['password_hash']
@@ -169,7 +222,7 @@ def get_user_by_id(db: DatabasePool, user_id: int) -> UserBaseSchema | None:
     try:
         with db.connection() as conn:
             with conn.cursor(row_factory = dict_row) as cur:
-                query = t'''SELECT users.id, users.login, students.student_id AS is_student, CASE WHEN teachers.role = 'сотрудник деканата' 
+                query = t'''SELECT users.login, students.student_id AS is_student, CASE WHEN teachers.role = 'сотрудник деканата' 
                 THEN 2 WHEN teachers.role IS NULL THEN 0 ELSE 1 END AS is_teacher, users.name FROM users LEFT OUTER JOIN students ON students.student_id = users.id 
                 LEFT OUTER JOIN teachers ON teachers.teacher_id = users.id WHERE users.id = {user_id}; 
                 '''
@@ -179,7 +232,6 @@ def get_user_by_id(db: DatabasePool, user_id: int) -> UserBaseSchema | None:
 
                 if resp:
                     login = resp['login']
-                    id = resp['id']
                     full_name = resp['name']
 
                     roles = []
@@ -192,7 +244,7 @@ def get_user_by_id(db: DatabasePool, user_id: int) -> UserBaseSchema | None:
                     elif resp['is_teacher'] == 1:
                         roles.append('teacher')
 
-                    res = UserBaseSchema(login = login, id = id, full_name = full_name, role = roles)
+                    res = UserBaseSchema(login = login, id = user_id, full_name = full_name, role = roles)
 
                     return res
 
@@ -228,40 +280,17 @@ def activate_user_account(db: DatabasePool, user_id: int, password_hash: str) ->
 def get_student_profile(db: DatabasePool, user_id: int) -> StudentProfileSchema | None:
     try:
         with db.connection() as conn:
-            with conn.cursor(row_factory = dict_row) as cur:
-                query = t'''SELECT students.student_id, students.record_book_num, students.actual_group_id, groups.name AS group_name, 
-                groups.faculty, students.ed_start_year, students.dorm, students.admission_type FROM students JOIN groups ON 
+            with conn.cursor(row_factory = class_row(StudentProfileSchema)) as cur:
+                query = t'''SELECT students.record_book_num, students.actual_group_id, groups.name AS group_name, 
+                groups.faculty, students.ed_start_year, students.dorm, CASE WHEN students.admission_type IS NOT NULL 
+                THEN students.admission_type ELSE 'общий конкурс' END AS admission_type FROM students JOIN groups ON 
                 students.actual_group_id = groups.id WHERE students.student_id = {user_id};
                 '''
 
                 cur.execute(query)
-                resp = cur.fetchone()
+                res = cur.fetchone()
 
-                if resp:
-                    student_id = resp['student_id']
-                    actual_group_id = resp['actual_group_id']
-                    group_name = resp['group_name']
-                    dorm = resp['dorm']
-                    faculty = resp['faculty']
-                    admission_type = resp['admission_type'] if resp['admission_type'] else 'general competition'
-                    ed_start_year = resp['ed_start_year']
-                    record_book_num = resp['record_book_num']
-
-                    res = StudentProfileSchema(
-                        student_id = student_id,
-                        actual_group_id = actual_group_id,
-                        group_name = group_name,
-                        dorm = dorm,
-                        faculty = faculty,
-                        admission_type = admission_type,
-                        ed_start_year = ed_start_year,
-                        record_book_num = record_book_num
-                        )
-
-                    return res
-
-                else:
-                    return None
+                return res
 
     except Exception:
         errors_handler()
@@ -271,19 +300,31 @@ def get_student_profile(db: DatabasePool, user_id: int) -> StudentProfileSchema 
 def get_teacher_profile(db: DatabasePool, user_id: int) -> TeacherProfileSchema | None:
     try:
         with db.connection() as conn:
-            with conn.cursor(row_factory = dict_row) as cur:
+            with conn.cursor(row_factory = class_row(TeacherProfileSchema)) as cur:
                 query = t'''SELECT teacher_id, speciality, role AS position FROM teachers WHERE teacher_id = {user_id};'''
 
                 cur.execute(query)
-                resp = cur.fetchone()
+                res = cur.fetchone()
 
-                if resp:
-                    teacher_id = resp['teacher_id']
-                    position = resp['position']
-                    speciality = resp['speciality']
+                return res
 
-                    res = TeacherProfileSchema(teacher_id = teacher_id, position = position, speciality = speciality)
+    except Exception:
+        errors_handler()
 
+        return None
+
+#3. Операции для студента
+
+def get_student_available_weeks(db: DatabasePool, student_id: int) -> list[WeekOptionSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = class_row(WeekOptionSchema)) as cur:
+                query = t'''SELECT DISTINCT year, test_week_num FROM grades WHERE student_id = {student_id} ORDER BY year, test_week_num;'''
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
                     return res
 
                 else:
@@ -294,5 +335,245 @@ def get_teacher_profile(db: DatabasePool, user_id: int) -> TeacherProfileSchema 
 
         return None
 
-#3. Операции для студента
 
+def get_student_subjects(db: DatabasePool, student_id: int) -> list[StudentSubjectSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = class_row(StudentSubjectSchema)) as cur:
+                query = t'''SELECT subjects.id AS subject_id, subjects.name AS subject_name, subjects.category, pairs.type, 
+                pairs.hours_per_week, users.name AS teacher_name FROM pairs JOIN subjects ON pairs.subject_id = subjects.id 
+                JOIN users ON users.id = pairs.teacher_id WHERE pairs.group_id = 
+                (SELECT actual_group_id FROM students WHERE student_id = {student_id} AND ed_end_year IS NULL) ORDER BY subjects.id;
+                '''
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
+                    return res
+
+                else:
+                    return None
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def get_student_grades(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> list[StudentGradeItemSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = class_row(StudentGradeItemSchema)) as cur:
+                query = t"""SELECT subjects.id AS subject_id, subjects.name AS subject_name, users.name AS teacher_name, grades.grade
+                FROM subjects 
+                """
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
+                    return res
+
+                else:
+                    return None
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+
+
+#4. Операции для преподавателя
+
+def get_teacher_pairs(db: DatabasePool, teacher_id: int) -> list[TeacherPairSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = class_row(TeacherPairSchema)) as cur:
+                query = t'''SELECT pairs.id, pairs.group_id, groups.name AS group_name, pairs.subject_id, subjects.name AS subject_name, 
+                pairs.type FROM pairs JOIN groups ON groups.id = pairs.group_id JOIN subjects ON subjects.id = pairs.subject_id WHERE 
+                pairs.teacher_id = {teacher_id} ORDER BY group_name; 
+                '''
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
+                    return res
+
+                else:
+                    return None
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def verify_teacher_pair_access(db: DatabasePool, teacher_id: int, pair_id: int) -> bool:
+    try:
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                query = t'''SELECT 1 FROM pairs WHERE pair_id = {pair_id} AND teacher_id = {teacher_id};
+                '''
+
+                cur.execute(query)
+                res = cur.fetchone()
+
+                return res is not None
+
+    except Exception:
+        errors_handler()
+
+        return False
+
+
+def get_pair_grades_sheet(db: DatabasePool, pair_id: int, year: int, test_week_num: int) -> PairGradesSheetSchema | None:
+    try:
+        with db.connection() as conn:
+            with conn.pipeline() as pipe:
+                query1 = t"""SELECT groups.name AS group_name, subjects.name AS subject_name FROM pairs JOIN groups ON 
+                pairs.group_id = groups.id JOIN subjects ON pairs.subject_id = subjects.id WHERE pairs.id = {pair_id};
+                """
+
+                query2 = t"""
+                WITH cte AS (SELECT student_id, grade FROM grades WHERE pair_id = {pair_id} AND grades.year = {year} AND grades.test_week_num = {test_week_num}),
+                cte_2 AS (SELECT student_id FROM grades WHERE pair_id = {pair_id} UNION SELECT student_id FROM students WHERE
+                actual_group_id = (SELECT group_id FROM pairs WHERE id = {pair_id}) AND ed_end_year IS NULL)
+                
+                SELECT students.student_id, students.record_book_num, users.name AS full_name, cte.grade FROM students JOIN
+                users ON students.student_id = users.id LEFT OUTER JOIN cte USING (student_id) WHERE
+                students.student_id IN (SELECT student_id FROM cte_2) ORDER BY full_name;
+                """
+
+                cur1 = conn.cursor(row_factory = dict_row)
+                cur2 = conn.cursor(row_factory = class_row(StudentRowGradeSchema))
+                cur1.execute(query1)
+                cur2.execute(query2)
+
+            resp1 = cur1.fetchone()
+            resp2 = cur2.fetchall()
+
+        if resp1 and resp2:
+            res = PairGradesSheetSchema(
+                pair_id = pair_id,
+                group_name = resp1['group_name'],
+                subject_name = resp1['subject_name'],
+                year = year,
+                test_week_num = test_week_num,
+                students = resp2
+            )
+
+            return res
+
+        else:
+            return None
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def upsert_pair_grades_bulk(db: DatabasePool, pair_id: int, year: int, test_week_num: int, grades: list[GradeInputItem]) -> int:
+    try:
+        with db.connection() as conn:
+            with conn.cursor() as cur:
+                query = '''INSERT INTO grades (student_id, test_week_num, year, pair_id, grade) VALUES (%s, %s, %s, %s, %s) 
+                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade WHERE student_id = EXCLUDED.student_id, 
+                test_week_num = EXCLUDED.test_week_num, year = EXCLUDED.year, pair_id = EXCLUDED.pair_id;
+                '''
+
+                data = [(obj.student_id, test_week_num, year, pair_id, obj.grade) for obj in grades]
+
+                cur.executemany(query, data)
+                res = cur.rowcount
+
+                return res
+
+    except Exception:
+        errors_handler()
+
+        return 0
+
+
+def upsert_single_student_grade(db: DatabasePool, pair_id: int, student_id: int, year: int, test_week_num: int, grade: str | None) -> StudentRowGradeSchema | None:
+    try:
+        with db.connection() as conn:
+            with conn.pipeline() as pipe:
+                base_query = t'''INSERT INTO grades (student_id, test_week_num, year, pair_id, grade) 
+                VALUES ({student_id}, {test_week_num}, {year}, {pair_id}, {grade}) 
+                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade WHERE student_id = EXCLUDED.student_id, 
+                test_week_num = EXCLUDED.test_week_num, year = EXCLUDED.year, pair_id = EXCLUDED.pair_id;
+                '''
+
+                info_query = t"""SELECT students.record_book_num, users.name AS full_name FROM students JOIN users
+                ON students.student_id = users.id WHERE students.student_id = {student_id};
+                """
+
+                cur1 = conn.cursor()
+                cur2 = conn.cursor(row_factory = dict_row)
+                cur1.execute(base_query)
+                cur2.execute(info_query)
+
+            resp1 = cur1.rowcount
+            resp2 = cur2.fetchone()
+
+            if resp1 == 1 and resp2:
+                record_book_num = resp2['record_book_num']
+                full_name = resp2['full_name']
+                res = StudentRowGradeSchema(
+                    student_id = student_id,
+                    record_book_num = record_book_num,
+                    full_name = full_name,
+                    grade = grade)
+
+                return res
+
+            else:
+                return None
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+#5. Операции для администрации НГУ
+
+def get_admin_attestation_results(db: DatabasePool, year: int, test_week_num: int, faculty: str | None = None, ed_start_year: int | None = None, group_id: int | None = None) -> list[AdminResultRowSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory=class_row(AdminResultRowSchema)) as cur:
+                query = t'''SELECT groups.faculty, groups.name AS group_name, subjects.name AS subject_name,
+                users1.name AS teacher_name, users2.name AS student_name, students.record_book_num, grades.grade FROM
+                grades JOIN pairs ON grades.pair_id = pairs.id JOIN groups ON pairs.group_id = groups.id JOIN subjects ON
+                subjects.id = pairs.subject_id JOIN students USING (student_id) JOIN users AS users1 ON users1.id = pairs.teacher_id
+                JOIN users AS users2 ON users2.id = grades.student_id WHERE grades.year = {year} AND grades.test_week_num = {test_week_num}
+                '''
+
+                if faculty:
+                    query = query + t" AND groups.faculty = {faculty}"
+
+                if ed_start_year:
+                    query = query + t" AND students.ed_start_year = {ed_start_year}"
+
+                if group_id:
+                    query = query + t" AND groups.id = {group_id}"
+
+                query = query + t" ORDER BY groups.faculty, group_name, subject_name, student_name, students.record_book_num;"
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
+                    return res
+
+                else:
+                    return None
+
+    except Exception:
+        errors_handler()
+
+        return None

@@ -5,22 +5,21 @@ CREATE TABLE "grades"(
     "student_id" INTEGER NOT NULL,
     "test_week_num" INTEGER NOT NULL,
     "year" SMALLINT NOT NULL,
-    "group_id" INTEGER NOT NULL,
-    "subject_id" INTEGER NOT NULL,
+    "pair_id" INTEGER NOT NULL,
     "grade" VARCHAR(255) CHECK
-        ("grade" IN('2', '3', '4', '5', 'ЗАЧЕТ', 'НЕЗАЧЕТ')) NOT NULL
+        ("grade" IN('2', '3', '4', '5', 'ЗАЧЕТ', 'НЕЗАЧЕТ'))
 );
 ALTER TABLE
     "grades" ADD CONSTRAINT "grades_unique_key" UNIQUE(
         "student_id",
         "year",
         "test_week_num",
-        "subject_id"
+        "pair_id"
     );
 ALTER TABLE
     "grades" ADD PRIMARY KEY("id");
-CREATE INDEX "grades_group_id_index" ON
-    "grades"("group_id");
+CREATE INDEX "grades_pair_id_index" ON
+    "grades"("pair_id");
 
 
 CREATE TABLE "students"(
@@ -115,11 +114,9 @@ ALTER TABLE
 ALTER TABLE
     "students" ADD CONSTRAINT "students_student_id_foreign" FOREIGN KEY("student_id") REFERENCES "users"("id");
 ALTER TABLE
-    "grades" ADD CONSTRAINT "grades_group_id_foreign" FOREIGN KEY("group_id") REFERENCES "groups"("id");
+    "grades" ADD CONSTRAINT "grades_pair_id_foreign" FOREIGN KEY("pair_id") REFERENCES "pairs"("id");
 ALTER TABLE
     "pairs" ADD CONSTRAINT "pairs_group_id_foreign" FOREIGN KEY("group_id") REFERENCES "groups"("id");
-ALTER TABLE
-    "grades" ADD CONSTRAINT "grades_subject_id_foreign" FOREIGN KEY("subject_id") REFERENCES "subjects"("id");
 ALTER TABLE
     "students" ADD CONSTRAINT "students_actual_group_id_foreign" FOREIGN KEY("actual_group_id") REFERENCES "groups"("id");
 ALTER TABLE

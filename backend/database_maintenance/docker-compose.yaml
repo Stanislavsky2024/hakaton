@@ -11,5 +11,23 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
 
+  redis:
+    image: redis:latest
+    container_name: hakaton_redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass "${REDIS_PASSWORD}"
+    volumes:
+      - ./redisdata:/data
+    healthcheck:
+      test: [ "CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   pgdata:

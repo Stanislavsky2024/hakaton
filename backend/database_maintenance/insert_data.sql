@@ -2,7 +2,7 @@ BEGIN;
 
 -- 0. Создаем группы
 INSERT INTO "groups" ("name", "faculty")
-SELECT name, 'FIT'
+SELECT name::text, 'FIT'
 FROM generate_series(26240, 26253, 1) AS name;
 
 -- 1. Вставляем 10 предметов 1 курса ФИТ
@@ -19,7 +19,7 @@ INSERT INTO "subjects" ("name", "category") VALUES
 ('Физическая культура и спорт', 'Физическая культура')
 ON CONFLICT ("name") DO NOTHING;
 
--- 2. Генерируем 175 пользователей (150 студентов + 25 преподавателей), студентов и преподавателей
+-- 2. Генерируем 175 пользователей (150 студентов + 25 преподавателей)
 DO $$
 DECLARE
     v_last_names_m TEXT[] := ARRAY['Иванов', 'Смирнов', 'Кузнецов', 'Попов', 'Васильев', 'Петров', 'Соколов', 'Михайлов', 'Новиков', 'Фёдоров', 'Морозов', 'Волков', 'Алексеев', 'Лебедев', 'Семёнов', 'Егоров', 'Павлов', 'Козлов', 'Степанов', 'Николаев', 'Орлов', 'Андреев', 'Макаров', 'Никитин', 'Захаров'];
@@ -30,12 +30,13 @@ DECLARE
     v_first_names_f TEXT[] := ARRAY['Анастасия', 'Мария', 'Дарья', 'Анна', 'Елизавета', 'Полина', 'Виктория', 'Екатерина', 'Софья', 'Александра', 'Ксения', 'Арина', 'Вероника', 'Алиса', 'Валерия', 'Маргарита', 'Юлия', 'Ульяна', 'Варвара', 'Татьяна'];
     v_middle_names_f TEXT[] := ARRAY['Александровна', 'Дмитриевна', 'Максимовна', 'Сергеевна', 'Андреевна', 'Алексеевна', 'Артёмовна', 'Ильинична', 'Кирилловна', 'Михайловна', 'Романовна', 'Егоровна', 'Ивановна', 'Денисовна', 'Евгеньевна', 'Данииловна', 'Олеговна', 'Павловна', 'Николаевна', 'Владимировна'];
 
+    -- Расширенный пул специальностей для равномерного покрытия всех 10 предметов (включая лекторов)
     v_specialities TEXT[] := ARRAY[
         'Математический анализ, дифференциальные уравнения',
         'Алгебра, математическая логика',
+        'Дискретная математика, теория графов',
         'Системное программирование, архитектура ЭВМ',
         'Языки программирования, компиляторы',
-        'Дискретная математика, теория графов',
         'Операционные системы, параллельные вычисления',
         'Отечественная история',
         'Английский язык для IT-специалистов',
@@ -87,7 +88,6 @@ BEGIN
 
         v_fio := v_last_name || ' ' || v_first_name || ' ' || v_middle_name;
 
-        -- Формируем базовый логин: первая_буква_имени.фамилия (транслит)
         v_base_login := lower(left(v_first_name, 1) || '.' || v_last_name);
         v_base_login := replace(v_base_login, 'ё', 'e');
         v_base_login := replace(v_base_login, 'ж', 'zh');
@@ -133,27 +133,15 @@ BEGIN
         END IF;
 
         INSERT INTO "students" (
-            "student_id",
-            "ed_start_year",
-            "ed_end_year",
-            "actual_group_id",
-            "dorm",
-            "ege_scores",
-            "admission_type",
-            "record_book_num"
+            "student_id", "ed_start_year", "ed_end_year", "actual_group_id",
+            "dorm", "ege_scores", "admission_type", "record_book_num"
         ) VALUES (
-            v_user_id,
-            2026,
-            NULL,
-            v_group_id,
-            (random() < 0.65),
-            210 + floor(random() * 91)::smallint,
-            v_admission,
-            262000 + i
+            v_user_id, 2026, NULL, v_group_id,
+            (random() < 0.65), 210 + floor(random() * 91)::smallint, v_admission, 262000 + i
         );
     END LOOP;
 
-    -- 2.2. Создаём 25 преподавателей
+    -- 2.2. Создаём 25 преподавателей (гарантируем наличие лекторов по каждой специальности)
     FOR i IN 1..25 LOOP
         v_is_female := (random() < 0.30);
         IF v_is_female THEN
@@ -168,7 +156,6 @@ BEGIN
 
         v_fio := v_last_name || ' ' || v_first_name || ' ' || v_middle_name;
 
-        -- Формируем базовый логин: первая_буква_имени.фамилия (транслит)
         v_base_login := lower(left(v_first_name, 1) || '.' || v_last_name);
         v_base_login := replace(v_base_login, 'ё', 'e');
         v_base_login := replace(v_base_login, 'ж', 'zh');
@@ -198,7 +185,10 @@ BEGIN
         VALUES (v_fio, v_birthdate, v_passport_hash, v_login, NULL)
         RETURNING "id" INTO v_user_id;
 
+        v_spec := v_specialities[1 + ((i - 1) % array_length(v_specialities, 1))];
         v_rand := random();
+
+        -- Первые 9 преподавателей (по одному на каждую специальность) гарантированно могут вести лекции
         IF i = 1 THEN
             v_role := 'декан';
             v_work_start := 1995 + floor(random() * 10)::smallint;
@@ -208,50 +198,55 @@ BEGIN
         ELSIF i <= 4 THEN
             v_role := 'заведующий кафедрой';
             v_work_start := 1998 + floor(random() * 12)::smallint;
-        ELSIF v_rand < 0.25 THEN
-            v_role := 'ассистент';
-            v_work_start := 2022 + floor(random() * 5)::smallint;
-        ELSIF v_rand < 0.55 THEN
-            v_role := 'преподаватель';
-            v_work_start := 2016 + floor(random() * 10)::smallint;
-        ELSIF v_rand < 0.80 THEN
-            v_role := 'старший преподаватель';
-            v_work_start := 2010 + floor(random() * 12)::smallint;
-        ELSIF v_rand < 0.93 THEN
+        ELSIF i <= 9 THEN
             v_role := 'доцент';
             v_work_start := 2002 + floor(random() * 15)::smallint;
+        ELSIF v_rand < 0.30 THEN
+            v_role := 'ассистент';
+            v_work_start := 2022 + floor(random() * 5)::smallint;
+        ELSIF v_rand < 0.65 THEN
+            v_role := 'преподаватель';
+            v_work_start := 2016 + floor(random() * 10)::smallint;
+        ELSIF v_rand < 0.85 THEN
+            v_role := 'старший преподаватель';
+            v_work_start := 2010 + floor(random() * 12)::smallint;
         ELSE
-            v_role := 'профессор';
-            v_work_start := 1990 + floor(random() * 18)::smallint;
+            v_role := 'доцент';
+            v_work_start := 2002 + floor(random() * 15)::smallint;
         END IF;
 
-        v_spec := v_specialities[1 + ((i - 1) % array_length(v_specialities, 1))];
-
         INSERT INTO "teachers" (
-            "teacher_id",
-            "work_start_year",
-            "work_end_year",
-            "speciality",
-            "role"
+            "teacher_id", "work_start_year", "work_end_year", "speciality", "role"
         ) VALUES (
-            v_user_id,
-            v_work_start,
-            NULL,
-            v_spec,
-            v_role
+            v_user_id, v_work_start, NULL, v_spec, v_role
         );
     END LOOP;
 END $$;
 
--- 3. Генерируем расписание (pairs) строго для групп 26240–26253
+-- 3. Генерируем расписание (pairs) строго с учетом профильной специальности преподавателя
 INSERT INTO "pairs" ("group_id", "teacher_id", "type", "subject_id", "hours_per_week", "actual_from", "actual_to")
 SELECT
     g.id AS group_id,
     (
         SELECT t.teacher_id
         FROM "teachers" t
-        WHERE (p.pair_type = 'лекция' AND t.role IN ('доцент', 'профессор', 'заведующий кафедрой', 'декан', 'заместитель декана'))
-           OR (p.pair_type = 'семинар' AND t.role IN ('ассистент', 'преподаватель', 'старший преподаватель', 'доцент'))
+        WHERE (
+            (p.pair_type = 'лекция' AND t.role IN ('доцент', 'профессор', 'заведующий кафедрой', 'декан', 'заместитель декана'))
+            OR
+            (p.pair_type = 'семинар' AND t.role IN ('ассистент', 'преподаватель', 'старший преподаватель', 'доцент'))
+        )
+        AND (
+            (s.name = 'Математический анализ' AND t.speciality IN ('Математический анализ, дифференциальные уравнения', 'Алгебра, математическая логика'))
+            OR (s.name = 'Линейная алгебра и аналитическая геометрия' AND t.speciality IN ('Алгебра, математическая логика', 'Математический анализ, дифференциальные уравнения'))
+            OR (s.name = 'Дискретная математика и математическая логика' AND t.speciality IN ('Дискретная математика, теория графов', 'Алгебра, математическая логика'))
+            OR (s.name = 'Императивное программирование' AND t.speciality IN ('Языки программирования, компиляторы', 'Системное программирование, архитектура ЭВМ'))
+            OR (s.name = 'Декларативное программирование' AND t.speciality IN ('Языки программирования, компиляторы', 'Дискретная математика, теория графов'))
+            OR (s.name = 'Архитектура ЭВМ и ассемблер' AND t.speciality IN ('Системное программирование, архитектура ЭВМ', 'Операционные системы, параллельные вычисления'))
+            OR (s.name = 'Цифровые платформы' AND t.speciality IN ('Операционные системы, параллельные вычисления', 'Системное программирование, архитектура ЭВМ'))
+            OR (s.name = 'История России' AND t.speciality = 'Отечественная история')
+            OR (s.name = 'Иностранный язык' AND t.speciality = 'Английский язык для IT-специалистов')
+            OR (s.name = 'Физическая культура и спорт' AND t.speciality = 'Физическое воспитание и спорт')
+        )
         ORDER BY md5(g.id::text || s.id::text || p.pair_type || t.teacher_id::text)
         LIMIT 1
     ) AS teacher_id,
@@ -264,18 +259,18 @@ FROM "groups" g
 CROSS JOIN "subjects" s
 CROSS JOIN (VALUES ('лекция'), ('семинар')) AS p(pair_type)
 WHERE g.name BETWEEN '26240' AND '26253'
-  AND NOT (s.name IN ('Физическая культура и спорт', 'Иностранный язык') AND p.pair_type = 'лекция');
+  AND NOT (s.name IN ('Физическая культура и спорт', 'Иностранный язык', 'История России') AND p.pair_type = 'лекция');
 
--- 4. Генерируем оценки (grades) за 1-ю (середина октября) и 2-ю (середина ноября) контрольные недели семестра 2026 года
-INSERT INTO "grades" ("student_id", "test_week_num", "year", "group_id", "subject_id", "grade")
+-- 4. Генерируем оценки (grades) по новой схеме (через pair_id)
+-- Берем по одной паре на каждый предмет группы (приоритет у семинара, так как контрольные недели обычно выставляют семинаристы)
+INSERT INTO "grades" ("student_id", "test_week_num", "year", "pair_id", "grade")
 SELECT
     st.student_id,
     w.week_num AS test_week_num,
     2026::smallint AS year,
-    st.actual_group_id AS group_id,
-    s.id AS subject_id,
+    gp.pair_id,
     CASE
-        WHEN s.category IN ('Гуманитарные науки', 'Физическая культура') THEN
+        WHEN gp.category IN ('Гуманитарные науки', 'Физическая культура') THEN
             CASE WHEN r.rnd < 0.92 THEN 'ЗАЧЕТ' ELSE 'НЕЗАЧЕТ' END
         ELSE
             CASE
@@ -287,11 +282,19 @@ SELECT
     END AS grade
 FROM "students" st
 JOIN "groups" g ON g.id = st.actual_group_id
-CROSS JOIN "subjects" s
+JOIN (
+    SELECT DISTINCT ON (p.group_id, p.subject_id)
+        p.id AS pair_id,
+        p.group_id,
+        s.category
+    FROM "pairs" p
+    JOIN "subjects" s ON s.id = p.subject_id
+    ORDER BY p.group_id, p.subject_id, (p.type = 'семинар') DESC, p.id
+) gp ON gp.group_id = st.actual_group_id
 CROSS JOIN (VALUES (1), (2)) AS w(week_num)
 CROSS JOIN LATERAL (SELECT random() AS rnd) AS r
 WHERE g.name BETWEEN '26240' AND '26253'
   AND st.ed_start_year = 2026
-ON CONFLICT ("student_id", "year", "test_week_num", "subject_id") DO NOTHING;
+ON CONFLICT ("student_id", "year", "test_week_num", "pair_id") DO NOTHING;
 
 COMMIT;

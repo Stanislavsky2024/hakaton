@@ -5,3 +5,4 @@ src/.env
 .vscode/
 .idea/
 .DS_Store/
+backend/database_maintenance/redisdata/

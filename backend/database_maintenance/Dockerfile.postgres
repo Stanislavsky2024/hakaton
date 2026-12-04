@@ -1,0 +1,4 @@
+FROM postgres:18
+
+COPY create_database.sql /docker-entrypoint-initdb.d/01-create.sql
+COPY insert_data.sql     /docker-entrypoint-initdb.d/02-insert.sql
