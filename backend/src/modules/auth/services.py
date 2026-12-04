@@ -1,15 +1,10 @@
-from .schemas import User
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_jwt_extended import create_access_token, create_refresh_token
+from ...db import get_redis, get_db
 
 import secrets
 
 from ... import repositories as repositories
-
-from app import app
-
-
-db = app.config['db']
 
     
 class NotFoundError(Exception):
@@ -43,6 +38,8 @@ def _generate_tokens(identity: str) -> dict:
 
 def register_user(login: str, password: str):
     # проверка, что пользователь с такой почтой уже зарегистрирован
+    db = get_db()
+    redis = get_redis()
     user = repositories.get_user_by_login(db, login)
     if user is None:
         raise NotFoundError("Пользователь с указанной почтой не найден в списках НГУ")
@@ -70,9 +67,12 @@ def register_user(login: str, password: str):
 
 
 def verify_user(temp_token: str, verify_code: str) -> dict:
-    
+    db = get_db()
+    redis = get_redis()
     
     user = repositories.return_temporary_id_data(redis, temp_token) # REDIS
+    if user is None:
+        raise BadRequestError("Ошибка пользователя")
     
     saved_code = user["saved_code"]
 
@@ -97,12 +97,12 @@ def verify_user(temp_token: str, verify_code: str) -> dict:
 
 
 def login_user(login: str, password: str) -> dict:
+    db = get_db()
+    redis = get_redis()
     user = repositories.get_user_by_login(db, login)
     
     if user is None:
         raise NotFoundError("Пользователь с указанной почтой не найден в списках НГУ")
-    
-    user = repositories.UserAuthRecord(**user)
     
     
     if user.password_hash is None:
@@ -114,9 +114,11 @@ def login_user(login: str, password: str) -> dict:
     
     access_token = create_access_token(identity=login)
     refresh_token = create_refresh_token(identity=login)
+
+    payload = user.model_dump()
     
-    repositories.set_access_token(redis, access_token)
-    repositories.set_refresh_token(redis, refresh_token)
+    repositories.set_access_token(redis, access_token, payload)
+    repositories.set_refresh_token(redis, refresh_token, payload)
     
     return {"role": user.role, "access_token": access_token, "refresh_token": refresh_token}
     

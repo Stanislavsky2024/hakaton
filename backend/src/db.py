@@ -7,6 +7,7 @@ with DatabasePool() as db:
 Также в каждый метод обращения к бд передаем объект пула(db)
 '''
 
+from flask import current_app, g
 from psycopg.conninfo import make_conninfo
 from psycopg_pool import ConnectionPool
 import dotenv
@@ -99,3 +100,13 @@ class RedisPool:
 
     def get_client(self, db_index: int = 0) -> redis.Redis:
         return redis.Redis(connection_pool = self.pools[db_index])
+
+def get_redis() -> RedisPool:
+    if "redis" not in g:
+        g.redis = current_app.extensions["redis"]
+    return g.redis
+
+def get_db() -> DatabasePool:
+    if "db" not in g:
+        g.db = current_app.extensions["db"]
+    return g.db
