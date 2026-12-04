@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Аттестация.Онлайн — Портал контрольных недель</title>
+  <link rel="stylesheet" href="css/common.css">
+</head>
+<body>
+
+  <header>
+    <div class="container header-inner">
+      <div class="logo">
+        <div class="logo-badge">АО</div>
+        <span>Аттестация.Онлайн</span>
+      </div>
+      <div class="uni-name">Информационная система факультета</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <span class="badge" id="semester-badge" data-api-url="/api/current-semester">Осенний семестр 2026</span>
+        <h1>Единый портал контрольных недель</h1>
+        <p class="subtitle">
+          Быстрый просмотр баллов текущей аттестации для студентов и удобное заполнение электронных ведомостей для преподавателей без очередей в деканат.
+        </p>
+        <a href="#register" class="cta-btn" id="register-btn" data-api-url="/api/me">Зарегистрироваться в системе</a>
+        <div class="cta-note">Понадобится корпоративная почта вуза или номер студенческого билета</div>
+      </div>
+    </section>
+
+    <section class="grid-3">
+      <div class="card">
+        <h3>Для студентов</h3>
+        <ul>
+          <li>Оценки появляются сразу после внесения преподавателем</li>
+          <li>История баллов за все контрольные недели семестра</li>
+          <li>Понятный статус допуска к экзаменационной сессии</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Для преподавателей</h3>
+        <ul>
+          <li>Заполнение ведомостей по группам за пару минут</li>
+          <li>Автоматический расчёт итогового рейтинга модуля</li>
+          <li>Доступ с рабочего компьютера или смартфона</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>График аттестаций</h3>
+        <ul id="attestation-schedule" data-api-url="/api/attestation-schedule">
+          <li>Загрузка…</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2026 Портал контрольных недель вуза</div>
+    </div>
+  </footer>
+
+  <script src="js/index.js" defer></script>
+</body>
+</html>

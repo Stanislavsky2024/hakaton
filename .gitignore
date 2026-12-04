@@ -1,0 +1,7 @@
+database_maintenance/.env
+.flaskenv
+.env
+src/.env
+.vscode/
+.idea/
+.DS_Store/

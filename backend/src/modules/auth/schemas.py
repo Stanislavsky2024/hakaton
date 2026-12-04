@@ -1,0 +1,16 @@
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+class User(BaseModel):
+    login: EmailStr
+    password: str = Field(..., min_length=8)
+    
+    @field_validator("login")
+    @classmethod
+    def check_email_domain(cls, value: str) -> str:
+        domain = value.split("@")[-1].lower()
+        
+        if domain not in ["g.nsu.ru", "nsu.ru"]:
+            raise ValueError("Регистрация разрешена только с почты НГУ")
+        
+        return value.lower()

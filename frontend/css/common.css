@@ -1,0 +1,162 @@
+ * {
+   box-sizing: border-box;
+   margin: 0;
+   padding: 0;
+   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+ }
+
+ body {
+   background-color: #f4f6fb;
+   color: #1e293b;
+   line-height: 1.5;
+ }
+
+ .container {
+   max-width: 1120px;
+   margin: 0 auto;
+   padding: 0 24px;
+ }
+
+ /* Шапка */
+ header {
+   padding: 20px 0;
+   background: #ffffff;
+   border-bottom: 1px solid #e2e8f0;
+ }
+
+ .header-inner {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+ }
+
+ .logo {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   font-weight: 700;
+   font-size: 18px;
+   color: #0f172a;
+ }
+
+ .logo-badge {
+   width: 36px;
+   height: 36px;
+   background: #2563eb;
+   color: #fff;
+   border-radius: 8px;
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   font-weight: 800;
+ }
+
+ .uni-name {
+   font-size: 14px;
+   color: #64748b;
+ }
+
+ /* Первый экран */
+ .hero {
+   padding: 72px 0;
+   max-width: 680px;
+   margin: 0 auto;
+   text-align: center;
+ }
+
+ .badge {
+   display: inline-block;
+   background: #dbeafe;
+   color: #1d4ed8;
+   font-size: 13px;
+   font-weight: 600;
+   padding: 6px 12px;
+   border-radius: 999px;
+   margin-bottom: 16px;
+ }
+
+ h1 {
+   font-size: 40px;
+   line-height: 1.15;
+   color: #0f172a;
+   margin-bottom: 18px;
+ }
+
+ .subtitle {
+   font-size: 17px;
+   color: #475569;
+   margin-bottom: 32px;
+ }
+
+ .cta-btn {
+   display: inline-block;
+   background: #2563eb;
+   color: #ffffff;
+   font-size: 16px;
+   font-weight: 600;
+   padding: 16px 32px;
+   border-radius: 10px;
+   text-decoration: none;
+   box-shadow: 0 10px 20px rgba(37, 99, 235, 0.2);
+   transition: background 0.2s;
+ }
+
+ .cta-btn:hover {
+   background: #1d4ed8;
+ }
+
+ .cta-note {
+   margin-top: 12px;
+   font-size: 13px;
+   color: #64748b;
+ }
+
+ /* Блок ролей и сроков */
+ .grid-3 {
+   display: grid;
+   grid-template-columns: repeat(3, 1fr);
+   gap: 24px;
+   margin-bottom: 56px;
+ }
+
+ .card {
+   background: #ffffff;
+   padding: 24px;
+   border-radius: 14px;
+   border: 1px solid #e2e8f0;
+ }
+
+ .card h3 {
+   font-size: 18px;
+   margin-bottom: 12px;
+   color: #0f172a;
+ }
+
+ .card ul {
+   padding-left: 18px;
+   color: #475569;
+   font-size: 14px;
+ }
+
+ .card li {
+   margin-bottom: 8px;
+ }
+
+ /* Подвал */
+ footer {
+   border-top: 1px solid #e2e8f0;
+   background: #ffffff;
+   padding: 24px 0;
+   font-size: 13px;
+   color: #64748b;
+ }
+
+ .footer-inner {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+ }
+
+ .error {
+   color: #dc2626;
+ }
