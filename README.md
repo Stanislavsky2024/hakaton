@@ -18,7 +18,7 @@
 * Свободный порт `80` на хосте.
 
 ### 2. Настройка переменных окружения
-Создайте файл `.env` в корне проекта (`hack_tm1-team1/.env`) и продублируйте его в `backend/src/.env`:
+Создайте файл `.env` в корне проекта (`hack_tm1-team1/.env`):
 
 ```env
 SECRET_KEY=secret
@@ -27,20 +27,21 @@ DB_PORT=5433
 DB_USER=postgres
 DB_PASSWORD=postgres
 DB_NAME=hakaton
+REDIS_PASSWORD=redis
 ```
 
 ### 3. Сборка и запуск
 Выполните в корневой директории проекта:
 
 ```bash
-docker compose up -d --build
+docker compose -f docker-compose.dev.yaml up -d --build
 ```
 
 При первом запуске PostgreSQL автоматически выполнит скрипты `create_database.sql` и `insert_data.sql`.
 
 После запуска приложение будет доступно в браузере по адресу:
-* **Веб-интерфейс:** `http://localhost`
-* **API:** `http://localhost/api/...`
+* **Веб-интерфейс:** `http://localhost:3000`
+* **API:** `http://localhost:8000/api/...`
 
 ---
 
