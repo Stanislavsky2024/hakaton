@@ -1,7 +1,7 @@
 '''
 Асинхронная реализация пула соединений. В файле __init__ нужно будет обернуть запуск сервиса в
-async with DatabasePool() as db:
-    await run_service(db)
+with DatabasePool() as db:
+    run_service(db)
 
 Передаем в run_service объект класса DatabasePool для корректной работы взаимодействия с бд
 Также в каждый метод обращения к бд передаем объект пула(db)
@@ -11,6 +11,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg_pool import ConnectionPool
 import dotenv
 import os
+import redis
 
 dotenv.load_dotenv()
 
@@ -56,3 +57,45 @@ class DatabasePool:
 
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.pool_stop()
+
+
+'''
+Аналогично DatabasePool - сделать один экземпляр пула через with as на уровне приложения
+'''
+
+class RedisPool:
+    def __init__(self, n: int = 3):
+        host = os.getenv('REDIS_HOST', 'localhost')
+        port = int(os.getenv('REDIS_PORT', 6379))
+        password = os.getenv('REDIS_PASSWORD')
+
+        if not password:
+            raise ValueError("Не задана обязательная переменная окружения: REDIS_PASSWORD")
+
+        self.pools = [redis.ConnectionPool(
+            host = host,
+            port = port,
+            password = password,
+            db = i,
+            max_connections = 30,
+            socket_connect_timeout = 5,
+            socket_timeout = 5,
+            health_check_interval = 30,
+            decode_responses = True
+        ) for i in range(n)]
+
+    def pool_stop(self):
+        for pool in self.pools:
+            pool.disconnect()
+
+    def __getitem__(self, index: int) -> redis.ConnectionPool:
+        return self.pools[index]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.pool_stop()
+
+    def get_client(self, db_index: int = 0) -> redis.Redis:
+        return redis.Redis(connection_pool = self.pools[db_index])

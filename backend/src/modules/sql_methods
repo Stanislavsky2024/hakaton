@@ -1,0 +1,3 @@
+# check_email(login: str) -> bool       проверить, существует ли пользователь с почтой email
+
+# get_user(login: str) -> json {"email": ..., "role": ..., "name": ...}    вернуть пользователя по login

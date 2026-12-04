@@ -1,9 +1,10 @@
 import psycopg
 from pydantic import BaseModel
-from db import DatabasePool
+from db import DatabasePool, RedisPool
 from psycopg.rows import dict_row
 from datetime import date
 from psycopg.rows import class_row
+import redis
 
 
 def errors_handler():           #Реализовать обработчик ошибок
@@ -79,7 +80,7 @@ class AdminResultRowSchema(BaseModel):
     teacher_name: str
     student_name: str
     record_book_num: str
-    grade: int | None = None
+    grade: str | None = None
 
 class StudentSubjectSchema(BaseModel):
     subject_id: int
@@ -281,7 +282,7 @@ def get_student_profile(db: DatabasePool, user_id: int) -> StudentProfileSchema 
     try:
         with db.connection() as conn:
             with conn.cursor(row_factory = class_row(StudentProfileSchema)) as cur:
-                query = t'''SELECT students.record_book_num, students.actual_group_id, groups.name AS group_name, 
+                query = t'''SELECT students.student_id, students.record_book_num, students.actual_group_id, groups.name AS group_name, 
                 groups.faculty, students.ed_start_year, students.dorm, CASE WHEN students.admission_type IS NOT NULL 
                 THEN students.admission_type ELSE 'общий конкурс' END AS admission_type FROM students JOIN groups ON 
                 students.actual_group_id = groups.id WHERE students.student_id = {user_id};
@@ -312,6 +313,123 @@ def get_teacher_profile(db: DatabasePool, user_id: int) -> TeacherProfileSchema 
         errors_handler()
 
         return None
+
+
+#2'. Работа с JWT-токенами
+
+'''!!! Словари payload должны быть плоскими(из строк)'''
+
+def __set_token(pool: RedisPool, jti: str, payload: dict[str, str], key_type: int) -> bool:
+    ttl = 600 if key_type == 0 or key_type == 2 else 604800
+
+    try:
+        client = pool.get_client(key_type)
+
+        with client.pipeline(transaction = True) as pipe:
+            pipe.hset(name = jti, mapping = payload)
+            pipe.expire(name = jti, time = ttl)
+
+            results = pipe.execute()
+
+        return bool(results[1])
+
+    except Exception:
+        errors_handler()
+
+        return False
+
+
+def __revoke_token(pool: RedisPool, jti: str, key_type: int) -> bool:
+    try:
+        client = pool.get_client(key_type)
+        resp = client.delete(jti)
+
+        return bool(resp)
+
+    except Exception:
+        errors_handler()
+
+        return False
+
+
+def __is_revoked(pool: RedisPool, jti: str, key_type: int) -> bool | None:
+    try:
+        client = pool.get_client(key_type)
+        resp = client.exists(jti)
+
+        return not bool(resp)
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def __return_token_data(pool: RedisPool, jti: str, key_type: int) -> dict[str, str] | None:
+    try:
+        client = pool.get_client(key_type)
+        resp = client.hgetall(name = jti)
+
+        return resp
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def set_access_token(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:
+    return __set_token(pool, jti, payload, 0)
+
+def set_refresh_token(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:
+    return __set_token(pool, jti, payload, 1)
+
+def revoke_access_token(pool: RedisPool, jti: str) -> bool:
+    return __revoke_token(pool, jti, 0)
+
+def revoke_refresh_token(pool: RedisPool, jti: str) -> bool:
+    return __revoke_token(pool, jti, 1)
+
+def is_access_revoked(pool: RedisPool, jti: str) -> bool | None:
+    return __is_revoked(pool, jti, 0)
+
+def is_refresh_revoked(pool: RedisPool, jti: str) -> bool | None:
+    return __is_revoked(pool, jti, 1)
+
+def return_access_token_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
+    return __return_token_data(pool, jti, 0)
+
+def return_refresh_token_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
+    return __return_token_data(pool, jti, 1)
+
+def set_temporary_id(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:    #Сохранение пароля и кода почты до подтверждения авторизации
+    return __set_token(pool, jti, payload, 2)
+
+def return_temporary_id_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
+    try:
+        res = __return_token_data(pool, jti, 2)
+        __revoke_token(pool, jti, 2)
+
+        return res
+
+    except Exception:
+        errors_handler()
+
+        return None
+
+
+def revive_refresh_token(pool: RedisPool, jti: str) -> bool:     #Обновление TTL существующего refresh-токена
+    try:
+        client = pool.get_client(1)
+        resp = client.expire(jti, 604800)
+
+        return bool(resp)
+
+    except Exception:
+        errors_handler()
+
+        return False
+
 
 #3. Операции для студента
 
@@ -361,29 +479,27 @@ def get_student_subjects(db: DatabasePool, student_id: int) -> list[StudentSubje
         return None
 
 
-def get_student_grades(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> list[StudentGradeItemSchema] | None:
-    try:
-        with db.connection() as conn:
-            with conn.cursor(row_factory = class_row(StudentGradeItemSchema)) as cur:
-                query = t"""SELECT subjects.id AS subject_id, subjects.name AS subject_name, users.name AS teacher_name, grades.grade
-                FROM subjects 
-                """
-
-                cur.execute(query)
-                res = cur.fetchall()
-
-                if len(res) != 0:
-                    return res
-
-                else:
-                    return None
-
-    except Exception:
-        errors_handler()
-
-        return None
-
-
+# def get_student_grades(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> list[StudentGradeItemSchema] | None:
+#     try:
+#         with db.connection() as conn:
+#             with conn.cursor(row_factory = class_row(StudentGradeItemSchema)) as cur:
+#                 query = t"""SELECT subjects.id AS subject_id, subjects.name AS subject_name, users.name AS teacher_name, grades.grade
+#                 FROM subjects
+#                 """
+#
+#                 cur.execute(query)
+#                 res = cur.fetchall()
+#
+#                 if len(res) != 0:
+#                     return res
+#
+#                 else:
+#                     return None
+#
+#     except Exception:
+#         errors_handler()
+#
+#         return None
 
 
 #4. Операции для преподавателя
@@ -392,7 +508,7 @@ def get_teacher_pairs(db: DatabasePool, teacher_id: int) -> list[TeacherPairSche
     try:
         with db.connection() as conn:
             with conn.cursor(row_factory = class_row(TeacherPairSchema)) as cur:
-                query = t'''SELECT pairs.id, pairs.group_id, groups.name AS group_name, pairs.subject_id, subjects.name AS subject_name, 
+                query = t'''SELECT pairs.id AS pair_id, pairs.group_id, groups.name AS group_name, pairs.subject_id, subjects.name AS subject_name, 
                 pairs.type FROM pairs JOIN groups ON groups.id = pairs.group_id JOIN subjects ON subjects.id = pairs.subject_id WHERE 
                 pairs.teacher_id = {teacher_id} ORDER BY group_name; 
                 '''
@@ -416,7 +532,7 @@ def verify_teacher_pair_access(db: DatabasePool, teacher_id: int, pair_id: int) 
     try:
         with db.connection() as conn:
             with conn.cursor() as cur:
-                query = t'''SELECT 1 FROM pairs WHERE pair_id = {pair_id} AND teacher_id = {teacher_id};
+                query = t'''SELECT 1 FROM pairs WHERE id = {pair_id} AND teacher_id = {teacher_id};
                 '''
 
                 cur.execute(query)
@@ -481,8 +597,7 @@ def upsert_pair_grades_bulk(db: DatabasePool, pair_id: int, year: int, test_week
         with db.connection() as conn:
             with conn.cursor() as cur:
                 query = '''INSERT INTO grades (student_id, test_week_num, year, pair_id, grade) VALUES (%s, %s, %s, %s, %s) 
-                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade WHERE student_id = EXCLUDED.student_id, 
-                test_week_num = EXCLUDED.test_week_num, year = EXCLUDED.year, pair_id = EXCLUDED.pair_id;
+                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade;
                 '''
 
                 data = [(obj.student_id, test_week_num, year, pair_id, obj.grade) for obj in grades]
@@ -504,8 +619,7 @@ def upsert_single_student_grade(db: DatabasePool, pair_id: int, student_id: int,
             with conn.pipeline() as pipe:
                 base_query = t'''INSERT INTO grades (student_id, test_week_num, year, pair_id, grade) 
                 VALUES ({student_id}, {test_week_num}, {year}, {pair_id}, {grade}) 
-                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade WHERE student_id = EXCLUDED.student_id, 
-                test_week_num = EXCLUDED.test_week_num, year = EXCLUDED.year, pair_id = EXCLUDED.pair_id;
+                ON CONFLICT ON CONSTRAINT grades_unique_key DO UPDATE SET grade = EXCLUDED.grade;
                 '''
 
                 info_query = t"""SELECT students.record_book_num, users.name AS full_name FROM students JOIN users

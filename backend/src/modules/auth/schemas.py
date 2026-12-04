@@ -14,3 +14,9 @@ class User(BaseModel):
             raise ValueError("Регистрация разрешена только с почты НГУ")
         
         return value.lower()
+
+
+class VerifyCode(BaseModel):
+    temp_token: str
+    verify_code: str
+
