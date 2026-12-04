@@ -52,36 +52,37 @@ def student_subjects():
     ]), 200
 
 
-@students_blueprint.route("students/me/grades", methods=["GET"])
-@jwt_required()
-def student_grades():
-    db = current_app.config["db"]
-    student_id = int(get_jwt_identity())
+# @students_blueprint.route("students/me/grades", methods=["GET"])
+# @jwt_required()
+# def student_grades():
+#     db = current_app.config["db"]
+#     student_id = int(get_jwt_identity())
 
-    year, test_week_num, error_response = _read_week_params(required=True)
-    if error_response:
-        return error_response
+#     year, test_week_num, error_response = _read_week_params(required=True)
+#     if error_response:
+#         return error_response
 
-    result = repositories.get_student_grades(db, student_id, year, test_week_num)
-    return jsonify(result.model_dump()), 200
+#     result = repositories.get_student_grades(db, student_id, year, test_week_num)
+#     return jsonify(result.model_dump()), 200
 
 
-@students_blueprint.route("students/me/scholarships", methods=["GET"])
-@jwt_required()
-def student_scholarships():
-    db = current_app.config["db"]
-    student_id = int(get_jwt_identity())
-    year, test_week_num, error_response = _read_week_params(required=False)
-    if error_response:
-        return error_response
-    result = repositories.get_student_scholarships(
-        db=db,
-        student_id=student_id,
-        year=year,
-        test_week_num=test_week_num,
-    )
+# @students_blueprint.route("students/me/scholarships", methods=["GET"])
+# @jwt_required()
+# def student_scholarships():
+#     db = current_app.config["db"]
+#     student_id = int(get_jwt_identity())
+#     year, test_week_num, error_response = _read_week_params(required=False)
+#     if error_response:
+#         return error_response
+#     result = repositories.get_student_scholarships(
+#         db=db,
+#         student_id=student_id,
+#         year=year,
+#         test_week_num=test_week_num,
+#     )
 
-    return jsonify(result.model_dump()), 200
+#     return jsonify(result.model_dump()), 200
+
 #401 Unauthorized пока нет
 #Почитал, нужно на уровне приложения делать хэндлер в JWTManager(app)
 @students_blueprint.route("me", methods=["GET"])

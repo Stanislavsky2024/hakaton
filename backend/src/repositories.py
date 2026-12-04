@@ -1,6 +1,6 @@
 import psycopg
 from pydantic import BaseModel
-from db import DatabasePool, RedisPool
+from .db import DatabasePool, RedisPool
 from psycopg.rows import dict_row
 from datetime import date
 from psycopg.rows import class_row

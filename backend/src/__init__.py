@@ -10,8 +10,8 @@ def create_app() -> Flask:
 
     app.config.from_object(Config)
 
-    app.extensions["db"] = DatabasePool()
-    app.extensions["redis"] = RedisPool()
+    app.config["db"] = DatabasePool()
+    app.extensions['redis'] = RedisPool()
 
     app.register_blueprint(students_blueprint, url_prefix="/api/")
     app.register_blueprint(bp, url_prefix="/api")

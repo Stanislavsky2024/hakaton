@@ -2,7 +2,7 @@
 # UPD тут есть схемы для api/me (последние 3), если все норм можно забирать
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
-'''
+
 class curSemesterSchema(BaseModel):
     name: str
     year: int
@@ -44,7 +44,7 @@ class ScholarshipItemSchema(BaseModel):
 class ScholarshipSummarySchema(BaseModel):
     total_expected_amount: float = Field(..., ge=0)
     items: list[ScholarshipItemSchema]
-'''
+
 
 class StudentInfoResponse(BaseModel):
     record_book_num: str

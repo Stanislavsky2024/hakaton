@@ -1,6 +1,7 @@
+from .schemas import User
 from werkzeug.security import generate_password_hash, check_password_hash
 from flask_jwt_extended import create_access_token, create_refresh_token
-from ...db import get_redis, get_db
+from flask import current_app
 
 import secrets
 
@@ -38,13 +39,11 @@ def _generate_tokens(identity: str) -> dict:
 
 def register_user(login: str, password: str):
     # проверка, что пользователь с такой почтой уже зарегистрирован
-    db = get_db()
-    redis = get_redis()
+    db = current_app.config['db']
+    redis = current_app.extensions['redis']
     user = repositories.get_user_by_login(db, login)
     if user is None:
         raise NotFoundError("Пользователь с указанной почтой не найден в списках НГУ")
-    
-    user = repositories.UserAuthRecord(**user)
     
     if user.password_hash is not None:
         raise ConflictError("Аккаунт уже активирован")
@@ -67,12 +66,12 @@ def register_user(login: str, password: str):
 
 
 def verify_user(temp_token: str, verify_code: str) -> dict:
-    db = get_db()
-    redis = get_redis()
+    db = current_app.config['db']
+    redis = current_app.extensions['redis']
     
     user = repositories.return_temporary_id_data(redis, temp_token) # REDIS
     if user is None:
-        raise BadRequestError("Ошибка пользователя")
+        raise BadRequestError("Неверный пользователь")
     
     saved_code = user["saved_code"]
 
@@ -84,7 +83,9 @@ def verify_user(temp_token: str, verify_code: str) -> dict:
     
     tokens = _generate_tokens(identity=user["login"])
     
-    user_unauthorized = repositories.UserAuthRecord(**repositories.get_user_by_login(db, user["login"]))
+    user_unauthorized = repositories.get_user_by_login(db, user["login"])
+    if user_unauthorized is None:
+        raise BadRequestError("Неверный пользователь")
     
     id = user_unauthorized.id
     role = user_unauthorized.role
@@ -97,8 +98,8 @@ def verify_user(temp_token: str, verify_code: str) -> dict:
 
 
 def login_user(login: str, password: str) -> dict:
-    db = get_db()
-    redis = get_redis()
+    db = current_app.config['db']
+    redis = current_app.extensions['redis']
     user = repositories.get_user_by_login(db, login)
     
     if user is None:
