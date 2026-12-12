@@ -1,12 +1,12 @@
 import os
 import requests
 
-RUSENDER_API_URL = "https://rusender.ru"
+RUSENDER_API_URL = "https://api.rusender.ru/api/v1/external-mails/send"
 
 
 def send_mail(to_email: str, subject: str, text_body: str):
     from_email = os.getenv("EMAIL")
-    api_key = os.getenv("RUSENDER_API_KEY")  # токен API-ключа из кабинета RuSender
+    api_key = os.getenv("RUSENDER_API_KEY") 
 
     payload = {
         "mail": {
@@ -26,4 +26,5 @@ def send_mail(to_email: str, subject: str, text_body: str):
         json=payload,
         timeout=15,
     )
-    response.raise_for_status()
+    if not response.ok:
+        raise RuntimeError(f"RuSender API error {response.status_code}: {response.text}")
