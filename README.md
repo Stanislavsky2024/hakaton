@@ -28,6 +28,8 @@ DB_USER=postgres
 DB_PASSWORD=postgres
 DB_NAME=hakaton
 REDIS_PASSWORD=redis
+EMAIL=sender@nsucontrolweeks.ru
+SMTP_KEY=NOTHING
 ```
 
 ### 3. Сборка и запуск

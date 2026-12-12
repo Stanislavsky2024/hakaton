@@ -297,4 +297,8 @@ WHERE g.name BETWEEN '26240' AND '26253'
   AND st.ed_start_year = 2026
 ON CONFLICT ("student_id", "year", "test_week_num", "pair_id") DO NOTHING;
 
+
+UPDATE users SET name = 'Долгов Кирилл Юрьевич', login = 'k.dolgov1@g.nsu.ru' WHERE id = 1;
+UPDATE users SET name = 'Грецких Игорь Романович', login = 'i.gretskikh@g.nsu.ru' WHERE id = 155;
+
 COMMIT;

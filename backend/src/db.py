@@ -20,7 +20,7 @@ class DatabasePool:
         dbname = os.getenv('DB_NAME')
         user = os.getenv('DB_USER')
         password = os.getenv('DB_PASSWORD')
-        host = os.getenv('DB_HOST', 'localhost')
+        host = os.getenv('DB_HOST', 'db')
 
         if not all([dbname, user, password]):
             raise ValueError("Не заданы обязательные переменные окружения: DB_NAME, DB_USER, DB_PASSWORD")
@@ -65,7 +65,7 @@ class DatabasePool:
 
 class RedisPool:
     def __init__(self, n: int = 3):
-        host = os.getenv('REDIS_HOST', 'localhost')
+        host = os.getenv('REDIS_HOST', 'redis')
         port = int(os.getenv('REDIS_PORT', 6379))
         password = os.getenv('REDIS_PASSWORD')
 

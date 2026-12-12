@@ -1,63 +1,85 @@
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 from flask_pydantic import validate
-from .schemas import User, VerifyCode
+from .schemas import *
 from . import services
+
+from flask_jwt_extended import jwt_required, get_jwt_identity
+
+from ...errors import AppError, HttpCode
 
 bp = Blueprint("auth", __name__)
 
 @bp.post("/register")
 @validate()
 def register(body: User):
-    try:
-        temp_token = services.register_user(
-            login=body.login,
-            password=body.password,
-        )
-        return jsonify({"temp_token": temp_token,"message": "Требуется верификация по email"}), 201
-    
+    temp_token = services.register_user(
+        login=body.login,
+        password=body.password,
+    )
+    return jsonify({"temp_token": temp_token,"message": "Требуется верификация по email"}), 201
 
-    except services.NotFoundError as e:
-        return jsonify({"error": "NotFound",
-                        "message": "Пользователь с указанной почтой не найден в списках НГУ"}), 404
-                     
-    except services.ConflictError as e:
-        return jsonify({"error": "Conflict",
-                        "message": "Аккаунт уже активирован"}), 409
 
                         
 
 @bp.post("/verify")
 @validate()
 def verify(body: VerifyCode):
-    try:
-        result = services.verify_user(
-            temp_token=body.temp_token,
-            verify_code=body.verify_code,
-        )
-        return jsonify(result), 200
-    except services.BadRequestError as e:
-        return jsonify({
-                       "error": "BadRequest",
-                       "message": "Неверный или просроченный код подтверждения",
-            }), 400
+    result = services.verify_user(
+        temp_token=body.temp_token,
+        verify_code=body.verify_code,
+    )
+    return jsonify(result), 200
+
 
 
 @bp.post("/login")
 @validate()
 def login(body: User):
-    try:
-        return jsonify(services.login_user(
+    return jsonify(services.login_user(
                         login=body.login,
                         password=body.password
         )), 200
-    except services.Unauthorized as e:
-        return jsonify({"error": "Unauthorized",
-                        "message": "Неверный пароль"}), 401
-    except services.Forbidden as e:
-        return jsonify({"error": "Forbidden",
-                        "message": "Аккаунт ещё не активирован. Подтвердите email"}), 403
-                        
-    except services.NotFoundError as e:
-        return jsonify({"error": "NotFound",
-                        "message": "Пользователь с указанной почтой не найден в списках НГУ"}), 404
     
+@bp.post("/logout")
+@validate()
+@jwt_required()
+def logout(body: Token):
+    id = int(get_jwt_identity())
+
+    services.logout_user(refresh_token=body.refresh_token,
+                             id=id)
+    return jsonify({"message": "Выход выполнен успешно"}), 200
+
+
+@bp.post("/refresh")
+@validate()
+def refresh(body: Token):
+    return jsonify(services.refresh_user(refresh_token=body.refresh_token)), 200
+
+
+@bp.post("/change-password")
+@validate()
+@jwt_required()
+def change_password(body: Passwords):
+    id = int(get_jwt_identity())
+    return jsonify(services.change_user_password(id=id,
+                                                 old_password=body.old_password,
+                                                 new_password=body.new_password)), 200
+
+
+@bp.post("reset-password")
+def reset_password():
+    data = request.get_json(silent=True)
+    if not data:
+        raise AppError(HttpCode.BadRequest, "Пустой json")
+    login = data.get("login")
+    reset_code = data.get("reset_code")
+    new_password = data.get("new_password")
+    temp_token = data.get("temp_token")
+    if not reset_code:
+        return jsonify(services.send_reset_code(login=login)), 200
+    else:
+        return jsonify(services.set_password(login=login,
+                                             reset_code=reset_code,
+                                             new_password=new_password,
+                                             temp_token=temp_token)), 200

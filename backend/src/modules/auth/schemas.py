@@ -20,3 +20,9 @@ class VerifyCode(BaseModel):
     temp_token: str
     verify_code: str
 
+class Token(BaseModel):
+    refresh_token: str
+
+class Passwords(BaseModel):
+    old_password: str
+    new_password: str

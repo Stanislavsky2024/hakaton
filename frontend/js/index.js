@@ -10,11 +10,8 @@
   const registerBtn = document.getElementById('register-btn');
   const ME_API_URL = registerBtn.dataset.apiUrl;
 
-  const ROLE_PAGES = {
-    student: 'student.html',
-    teacher: 'teacher.html',
-    dean: 'dean.html'
-  };
+  // Все роли живут на одной объединённой странице с вкладками.
+  const CABINET_PAGE = 'cabinet.html';
 
   async function loadSchedule() {
     setStatus('Загрузка…');
@@ -50,6 +47,7 @@
       badge.textContent = `${semester.name} ${semester.year}`;
     } catch (err) {
       console.error(err);
+      badge.hidden = true;
     }
   }
 
@@ -57,21 +55,20 @@
     event.preventDefault();
 
     try {
-      const res = await fetch(ME_API_URL, {
-        headers: { 'Accept': 'application/json' }
-      });
+      const res = await Api.authFetch(ME_API_URL);
 
-      if (res.status === 401) {
-        window.location.href = 'sign-in.html';
+      if (res.status === 401 || res.status === 422 || res.status === 404) {
+        window.location.href = 'login.html';
         return;
-      }
+    }
+
 
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
 
       const user = await res.json();
-      window.location.href = ROLE_PAGES[user.role] || 'sign-in.html';
+      window.location.href = Api.normalizeRoles(user.roles).length ? CABINET_PAGE : 'login.html';
     } catch (err) {
       console.error(err);
       const note = document.querySelector('.cta-note');

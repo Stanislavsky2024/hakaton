@@ -1,36 +1,49 @@
-import psycopg
-from pydantic import BaseModel
-from .db import DatabasePool, RedisPool
-from psycopg.rows import dict_row
 from datetime import date
-from psycopg.rows import class_row
+from enum import StrEnum
+
+import psycopg
 import redis
+from psycopg.rows import class_row, dict_row
+from pydantic import BaseModel
+
+from .db import DatabasePool, RedisPool
+from .modules.teachers.schemas import (
+    GradeInputItem,
+    PairGradesSheetSchema,
+    StudentRowGradeSchema,
+    TeacherPairSchema,
+)
 
 
-def errors_handler():           #Реализовать обработчик ошибок
-    pass
+def errors_handler(exception):           #Реализовать обработчик ошибок
+    print(exception)
+
+class Roles(StrEnum):
+    ADMIN = 'admin'
+    STUDENT = 'student'
+    TEACHER = 'teacher'
 
 class CurSemesterSchema(BaseModel):
     name: str
     year: int
 
 class AttestationScheduleSchema(BaseModel):
-    week: int
+    test_week_num: int
     dates: str
-    is_open: bool = False
+    is_editable: bool = False
 
 class UserAuthRecord(BaseModel):
     id: int
     login: str
     password_hash: str | None
-    role: list[str]
+    role: list[Roles]
     full_name: str
 
 class UserBaseSchema(BaseModel):
     id: int
     full_name: str
     login: str
-    role: list[str]
+    role: list[Roles]
 
 class StudentProfileSchema(BaseModel):
     student_id: int
@@ -46,32 +59,6 @@ class TeacherProfileSchema(BaseModel):
     teacher_id: int
     speciality: str
     position: str
-
-class TeacherPairSchema(BaseModel):
-    pair_id: int
-    group_id: int
-    group_name: str
-    subject_id: int
-    subject_name: str
-    type: str
-
-class StudentRowGradeSchema(BaseModel):
-    student_id: int
-    record_book_num: str
-    full_name: str
-    grade: str | None       #Отличается от документации, т.к оценка может быть ЗАЧЕТ/НЕЗАЧЕТ
-
-class PairGradesSheetSchema(BaseModel):
-    pair_id: int
-    group_name: str
-    subject_name: str
-    year: int
-    test_week_num: int
-    students: list[StudentRowGradeSchema]
-
-class GradeInputItem(BaseModel):
-    student_id: int
-    grade: str | None
 
 class AdminResultRowSchema(BaseModel):
     faculty: str
@@ -94,11 +81,22 @@ class StudentGradeItemSchema(BaseModel):
     subject_id: int
     subject_name: str
     teacher_name: str
+    category: str
     grade: str | None
 
 class WeekOptionSchema(BaseModel):
     year: int
     test_week_num: int
+
+class ScholarshipItemSchema(BaseModel):
+    category: str
+    status: str
+    amount: float
+    reason: str
+
+class ScholarshipSummarySchema(BaseModel):
+    total_expected_amount: float
+    items: list[ScholarshipItemSchema]
 
 # 1. Справочники
 
@@ -171,7 +169,7 @@ def get_attestation_schedule(year: int | None = None) -> list[AttestationSchedul
         current_cr_end = date(week_year, current_cr_week['month_num'], current_cr_week['end'])
         is_open = current_cr_start <= current_date <= current_cr_end
 
-        res_obj = AttestationScheduleSchema(week = i, dates = res_dates, is_open = is_open)
+        res_obj = AttestationScheduleSchema(test_week_num = i, dates = res_dates, is_editable = is_open)
         res.append(res_obj)
 
     return res
@@ -213,8 +211,8 @@ def get_user_by_login(db: DatabasePool, login: str) -> UserAuthRecord | None:
                     return None
 
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -252,8 +250,8 @@ def get_user_by_id(db: DatabasePool, user_id: int) -> UserBaseSchema | None:
                 else:
                     return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -268,8 +266,8 @@ def update_user_password(db: DatabasePool, user_id: int, new_password_hash: str)
 
                 return cur.rowcount > 0
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return False
 
@@ -293,8 +291,8 @@ def get_student_profile(db: DatabasePool, user_id: int) -> StudentProfileSchema 
 
                 return res
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -309,8 +307,8 @@ def get_teacher_profile(db: DatabasePool, user_id: int) -> TeacherProfileSchema 
 
                 return res
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -319,7 +317,7 @@ def get_teacher_profile(db: DatabasePool, user_id: int) -> TeacherProfileSchema 
 
 '''!!! Словари payload должны быть плоскими(из строк)'''
 
-def __set_token(pool: RedisPool, jti: str, payload: dict[str, str], key_type: int) -> bool:
+def _set_token(pool: RedisPool, jti: str, payload: dict[str, str], key_type: int) -> bool:
     ttl = 600 if key_type == 0 or key_type == 2 else 604800
 
     try:
@@ -329,93 +327,84 @@ def __set_token(pool: RedisPool, jti: str, payload: dict[str, str], key_type: in
             pipe.hset(name = jti, mapping = payload)
             pipe.expire(name = jti, time = ttl)
 
-            results = pipe.execute()
+            pipe.execute()
 
-        return bool(results[1])
+        return True
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return False
 
 
-def __revoke_token(pool: RedisPool, jti: str, key_type: int) -> bool:
+def _revoke_token(pool: RedisPool, jti: str, key_type: int) -> bool:
     try:
         client = pool.get_client(key_type)
         resp = client.delete(jti)
 
         return bool(resp)
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return False
 
 
-def __is_revoked(pool: RedisPool, jti: str, key_type: int) -> bool | None:
+def _is_revoked(pool: RedisPool, jti: str, key_type: int) -> bool | None:
     try:
         client = pool.get_client(key_type)
         resp = client.exists(jti)
 
         return not bool(resp)
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
 
-def __return_token_data(pool: RedisPool, jti: str, key_type: int) -> dict[str, str] | None:
+def _return_token_data(pool: RedisPool, jti: str, key_type: int) -> dict[str, str] | None:
     try:
         client = pool.get_client(key_type)
         resp = client.hgetall(name = jti)
 
-        return resp
+        return resp if resp != {} else None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
 
 def set_access_token(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:
-    return __set_token(pool, jti, payload, 0)
+    return _set_token(pool, jti, payload, 0)
 
 def set_refresh_token(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:
-    return __set_token(pool, jti, payload, 1)
+    return _set_token(pool, jti, payload, 1)
 
 def revoke_access_token(pool: RedisPool, jti: str) -> bool:
-    return __revoke_token(pool, jti, 0)
+    return _revoke_token(pool, jti, 0)
 
 def revoke_refresh_token(pool: RedisPool, jti: str) -> bool:
-    return __revoke_token(pool, jti, 1)
+    return _revoke_token(pool, jti, 1)
 
 def is_access_revoked(pool: RedisPool, jti: str) -> bool | None:
-    return __is_revoked(pool, jti, 0)
+    return _is_revoked(pool, jti, 0)
 
 def is_refresh_revoked(pool: RedisPool, jti: str) -> bool | None:
-    return __is_revoked(pool, jti, 1)
+    return _is_revoked(pool, jti, 1)
 
 def return_access_token_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
-    return __return_token_data(pool, jti, 0)
+    return _return_token_data(pool, jti, 0)
 
 def return_refresh_token_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
-    return __return_token_data(pool, jti, 1)
+    return _return_token_data(pool, jti, 1)
 
 def set_temporary_id(pool: RedisPool, jti: str, payload: dict[str, str]) -> bool:    #Сохранение пароля и кода почты до подтверждения авторизации
-    return __set_token(pool, jti, payload, 2)
+    return _set_token(pool, jti, payload, 2)
 
 def return_temporary_id_data(pool: RedisPool, jti: str) -> dict[str, str] | None:
-    try:
-        res = __return_token_data(pool, jti, 2)
-        __revoke_token(pool, jti, 2)
-
-        return res
-
-    except Exception:
-        errors_handler()
-
-        return None
+    return _return_token_data(pool, jti, 2)
 
 
 def revive_refresh_token(pool: RedisPool, jti: str) -> bool:     #Обновление TTL существующего refresh-токена
@@ -425,8 +414,8 @@ def revive_refresh_token(pool: RedisPool, jti: str) -> bool:     #Обновле
 
         return bool(resp)
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return False
 
@@ -448,8 +437,8 @@ def get_student_available_weeks(db: DatabasePool, student_id: int) -> list[WeekO
                 else:
                     return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -473,33 +462,133 @@ def get_student_subjects(db: DatabasePool, student_id: int) -> list[StudentSubje
                 else:
                     return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
 
-# def get_student_grades(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> list[StudentGradeItemSchema] | None:
-#     try:
-#         with db.connection() as conn:
-#             with conn.cursor(row_factory = class_row(StudentGradeItemSchema)) as cur:
-#                 query = t"""SELECT subjects.id AS subject_id, subjects.name AS subject_name, users.name AS teacher_name, grades.grade
-#                 FROM subjects
-#                 """
-#
-#                 cur.execute(query)
-#                 res = cur.fetchall()
-#
-#                 if len(res) != 0:
-#                     return res
-#
-#                 else:
-#                     return None
-#
-#     except Exception:
-#         errors_handler()
-#
-#         return None
+def _is_editable(year: int, test_week_num: int) -> bool:
+    if not 1 <= test_week_num <= 6:
+        raise ValueError(f"Номер контрольной недели должен быть от 1 до 6, получено: {test_week_num}")
+    return get_attestation_schedule(year)[test_week_num - 1].is_editable
+
+
+def get_student_grades(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> list[StudentGradeItemSchema] | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = class_row(StudentGradeItemSchema)) as cur:
+                if _is_editable(year, test_week_num):
+                    query = t'''
+                    WITH cte AS (SELECT id, subject_id, teacher_id FROM pairs WHERE group_id = (SELECT actual_group_id FROM students
+                    WHERE student_id = {student_id}))
+                    
+                    SELECT cte.subject_id, subjects.name AS subject_name, subjects.category, users.name AS teacher_name, grades.grade FROM cte JOIN 
+                    subjects ON cte.subject_id = subjects.id JOIN users ON users.id = cte.teacher_id LEFT OUTER JOIN grades ON
+                    grades.pair_id = cte.id AND grades.year = {year} AND grades.test_week_num = {test_week_num}
+                    AND grades.student_id = {student_id} ORDER BY cte.subject_id;
+                    '''
+
+                else:
+                    query = t'''SELECT pairs.subject_id, subjects.name AS subject_name, subjects.category, users.name AS teacher_name, 
+                    grades.grade FROM grades JOIN pairs ON grades.pair_id = pairs.id JOIN subjects ON subjects.id = pairs.subject_id 
+                    JOIN users ON users.id = pairs.teacher_id WHERE grades.year = {year} AND grades.test_week_num = {test_week_num} 
+                    AND grades.student_id = {student_id} ORDER BY pairs.subject_id;
+                    '''
+
+                cur.execute(query)
+                res = cur.fetchall()
+
+                if len(res) != 0:
+                    return res
+
+                else:
+                    return None
+
+    except Exception as exp:
+        errors_handler(exp)
+
+        return None
+
+
+def get_student_scholarships(db: DatabasePool, student_id: int, year: int, test_week_num: int) -> ScholarshipSummarySchema | None:
+    try:
+        with db.connection() as conn:
+            with conn.cursor(row_factory = dict_row) as cur:
+                query = t'''
+                WITH cte AS (SELECT COUNT(id) AS pairs_amount FROM pairs WHERE type = 'семинар' AND group_id = (SELECT actual_group_id
+                FROM students WHERE student_id = {student_id}) AND actual_to IS NULL), 
+                cte_2 AS (SELECT COUNT(grade) FILTER (WHERE grade IN ('3', '2', 'НЕЗАЧЕТ')) AS bad_grades, CASE WHEN 
+                COUNT(grade) = (SELECT pairs_amount FROM cte WHERE pairs_amount > 0) THEN 1 ELSE 0 END AS is_actual
+                FROM grades WHERE student_id = {student_id} AND year = {year} AND test_week_num = {test_week_num}),
+                cte_3 AS (SELECT admission_type FROM students WHERE student_id = {student_id})
+                
+                SELECT cte_2.is_actual, CASE WHEN cte_2.bad_grades = 0 THEN 1 ELSE 0 END AS standard_scholarship,
+                cte_3.admission_type FROM cte_2 CROSS JOIN cte_3;
+                '''
+
+                cur.execute(query)
+                resp = cur.fetchone()
+
+                if resp:
+                    if resp['is_actual']:
+                        if resp['standard_scholarship']:
+                            standard_scholarship_status = 'assigned'
+                            standard_scholarship_reason = 'Все оценки за контрольную неделю >= 4, нет незачетов'
+                            standard_scholarship_amount = 3500
+
+                        else:
+                            standard_scholarship_status = 'not_assigned'
+                            standard_scholarship_reason = 'Есть оценки ниже 4 или незачеты'
+                            standard_scholarship_amount = 0
+
+                    else:
+                        standard_scholarship_status = 'pending'
+                        standard_scholarship_reason = 'Не все оценки выставлены'
+                        standard_scholarship_amount = 0
+
+
+                    if resp['admission_type'] and resp['admission_type'].strip().lower() != 'общий конкурс':
+                        special_scholarship_status = 'assigned'
+                        special_scholarship_reason = f'Льготная категория поступления: {resp['admission_type']}'
+                        special_scholarship_amount = 3000
+
+                    else:
+                        special_scholarship_status = 'not_assigned'
+                        special_scholarship_reason = 'Отсутствует льготная категория поступления'
+                        special_scholarship_amount = 0
+
+
+                    standard_scholarship = ScholarshipItemSchema(
+                        category = 'Государственная академическая стипендия (ГАС)',
+                        status = standard_scholarship_status,
+                        amount = standard_scholarship_amount,
+                        reason = standard_scholarship_reason
+                    )
+
+                    special_scholarship = ScholarshipItemSchema(
+                        category = 'Государственная социальная стипендия (ГСС)',
+                        status = special_scholarship_status,
+                        amount = special_scholarship_amount,
+                        reason = special_scholarship_reason
+                    )
+
+                    items = [standard_scholarship, special_scholarship]
+
+                    res = ScholarshipSummarySchema(
+                        total_expected_amount = items[0].amount + items[1].amount,
+                        items = items
+                    )
+
+                    return res
+
+                else:
+                    return None
+
+    except Exception as exp:
+        errors_handler(exp)
+
+        return None
 
 
 #4. Операции для преподавателя
@@ -522,8 +611,8 @@ def get_teacher_pairs(db: DatabasePool, teacher_id: int) -> list[TeacherPairSche
                 else:
                     return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -540,8 +629,8 @@ def verify_teacher_pair_access(db: DatabasePool, teacher_id: int, pair_id: int) 
 
                 return res is not None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return False
 
@@ -586,8 +675,8 @@ def get_pair_grades_sheet(db: DatabasePool, pair_id: int, year: int, test_week_n
 
         else:
             return None
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -607,8 +696,8 @@ def upsert_pair_grades_bulk(db: DatabasePool, pair_id: int, year: int, test_week
 
                 return res
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return 0
 
@@ -648,8 +737,8 @@ def upsert_single_student_grade(db: DatabasePool, pair_id: int, student_id: int,
             else:
                 return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None
 
@@ -687,7 +776,7 @@ def get_admin_attestation_results(db: DatabasePool, year: int, test_week_num: in
                 else:
                     return None
 
-    except Exception:
-        errors_handler()
+    except Exception as exp:
+        errors_handler(exp)
 
         return None

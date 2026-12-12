@@ -31,7 +31,7 @@ CREATE TABLE "students"(
     "ege_scores" SMALLINT NOT NULL,
     "admission_type" VARCHAR(255) CHECK
         ("admission_type" IN('особая квота', 'отдельная квота', 'целевая квота', 'БВИ')),
-    "record_book_num" INTEGER NOT NULL
+    "record_book_num" VARCHAR(255) NOT NULL
 );
 ALTER TABLE "students" ADD CONSTRAINT "students_check" CHECK ("ed_end_year" >= "ed_start_year");
 ALTER TABLE
